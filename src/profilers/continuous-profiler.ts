@@ -66,19 +66,32 @@ export class ContinuousProfiler<TStartArgs> {
   }
 
   private scheduleProfilingRound() {
-    this.timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       setImmediate(() => {
-        void this.profilingRound();
+        // stop() may have run after the timer fired but before this callback.
+        if (this.timer !== timer) {
+          return;
+        }
+
+        this.profilingRound().catch((e: unknown) => {
+          log(`profiling round failed: ${e as string}`);
+        });
         this.scheduleProfilingRound();
       });
     }, this.flushIntervalMs);
+
+    this.timer = timer;
   }
 
   private async profilingRound(): Promise<void> {
     const profileExport: ProfileExport = this.profiler.profile();
 
     if (this.lastExport === undefined) {
-      this.lastExport = this.exporter.export(profileExport).catch();
+      this.lastExport = this.exporter
+        .export(profileExport)
+        .catch((e: unknown) => {
+          log(`failed to export profile: ${e as string}`);
+        });
 
       await this.lastExport;
       this.lastExport = undefined;
